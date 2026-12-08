@@ -65,10 +65,27 @@ public class AuthService(AppDbContext dbContext, JwtHelper jwtHelper, IConfigura
             throw new InvalidOperationException("Google ClientId is missing.");
         }
 
-        var payload = await GoogleJsonWebSignature.ValidateAsync(request.IdToken, new GoogleJsonWebSignature.ValidationSettings
+        if (string.IsNullOrWhiteSpace(request.IdToken))
         {
-            Audience = [clientId]
-        });
+            throw new UnauthorizedAccessException("Invalid Google token.");
+        }
+
+        GoogleJsonWebSignature.Payload payload;
+        try
+        {
+            payload = await GoogleJsonWebSignature.ValidateAsync(request.IdToken, new GoogleJsonWebSignature.ValidationSettings
+            {
+                Audience = [clientId]
+            });
+        }
+        catch (InvalidJwtException ex)
+        {
+            throw new UnauthorizedAccessException("Invalid Google token.", ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new HttpRequestException("Google token verification is unavailable.", ex, System.Net.HttpStatusCode.ServiceUnavailable);
+        }
 
         var user = await dbContext.Users.FirstOrDefaultAsync(x => x.Email == payload.Email);
         if (user is null)
